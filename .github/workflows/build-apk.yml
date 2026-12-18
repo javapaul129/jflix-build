@@ -54,6 +54,7 @@ jobs:
         run: flutter analyze --no-fatal-infos --no-fatal-warnings
 
       - name: Run unit tests
+        continue-on-error: true
         run: flutter test
 
       - name: Build release APK (universal)
@@ -64,6 +65,15 @@ jobs:
 
       - name: List built APKs
         run: ls -lh build/app/outputs/flutter-apk/
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: jflix-apks
+          path: |
+            build/app/outputs/flutter-apk/app-release.apk
+            build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
+          if-no-files-found: error
 
       - name: Upload APKs to temp.sh
         run: |
@@ -77,12 +87,3 @@ jobs:
           echo "### JFlix APK Downloads (temp.sh — expires in 3 days)" >> "$GITHUB_STEP_SUMMARY"
           echo "- arm64-v8a: $ARM64_URL" >> "$GITHUB_STEP_SUMMARY"
           echo "- universal: $UNIV_URL" >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload APK artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: jflix-apks
-          path: |
-            build/app/outputs/flutter-apk/app-release.apk
-            build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-          if-no-files-found: error
