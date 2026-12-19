@@ -1,7 +1,8 @@
 import '../domain/models/addon_models.dart';
 
 /// Official CloudStream 3 repositories curated for JFlix.
-/// None are installed automatically at startup — users explicitly opt in.
+/// All 8 are pre-bundled at build time and automatically seeded on first launch
+/// (falling back to background download if any repo was omitted from the bundle).
 const List<OfficialCloudStreamRepoEntry> kOfficialCloudStreamRepos = [
   OfficialCloudStreamRepoEntry(
     id: 'cs_megix',

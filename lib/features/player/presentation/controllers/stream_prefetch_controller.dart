@@ -179,6 +179,7 @@ class _PrefetchSession {
   int runGeneration = 0;
   bool paused = false;
   bool disposed = false;
+  bool probeInFlight = false;
 
   void stopActiveRun(CloudStreamEngine csEngine) {
     runGeneration++;
@@ -428,6 +429,17 @@ class StreamPrefetchController extends Notifier<Map<String, PrefetchSnapshot>> {
         _touchLru(key);
         return;
       }
+      // Keep already-discovered links instead of resetting back to 0 when
+      // reopening a title whose prior scan paused with remaining providers.
+      if (sameEpisode &&
+          fresh &&
+          existingSnap.rankedStreams.isNotEmpty &&
+          existingSnap.hasMoreProviders &&
+          _sessions.containsKey(key)) {
+        _touchLru(key);
+        await resumePrefetch(key);
+        return;
+      }
     }
 
     // Pause any other running title before starting a new scrape.
@@ -673,8 +685,8 @@ class StreamPrefetchController extends Notifier<Map<String, PrefetchSnapshot>> {
       );
       if (!skipProbe && scheduleProbe && ordered.displayList.isNotEmpty) {
         session.probeDebounce?.cancel();
-        session.probeDebounce = Timer(const Duration(milliseconds: 350), () {
-          if (isRunActive()) {
+        session.probeDebounce = Timer(const Duration(milliseconds: 450), () {
+          if (isRunActive() && !session.probeInFlight) {
             unawaited(_runProbe(session, enriched, runGen, token));
           }
         });
@@ -684,13 +696,13 @@ class StreamPrefetchController extends Notifier<Map<String, PrefetchSnapshot>> {
     void flush({bool scheduleProbe = false}) {
       if (!isRunActive()) return;
       // Emit immediately for the very first batch so playback starts fast;
-      // throttle subsequent updates (1400ms during background playback scan,
-      // 650ms otherwise) so video decoding and scrolling stay silky smooth.
+      // throttle subsequent updates (900ms during background playback scan,
+      // 250ms foreground) so new links appear responsively without jank.
       if (session.displayOrderKeys.isEmpty) {
         emitSnapshotNow(scheduleProbe: scheduleProbe);
         return;
       }
-      final throttleMs = isBackground ? 1400 : 650;
+      final throttleMs = isBackground ? 900 : 250;
       session.uiFlushThrottle ??= Timer(Duration(milliseconds: throttleMs), () {
         session.uiFlushThrottle = null;
         emitSnapshotNow(scheduleProbe: scheduleProbe);
@@ -821,11 +833,12 @@ class StreamPrefetchController extends Notifier<Map<String, PrefetchSnapshot>> {
 
     if (hasRemainingCs3) {
       final csCompleter = Completer<void>();
-      final csQuery = skipCompleted && session.completedCs3Names.isNotEmpty
-          ? enriched.copyWith(
-              skipProviders: session.completedCs3Names.toList(growable: false),
-            )
-          : enriched;
+      final csQuery = enriched.copyWith(
+        skipProviders: skipCompleted && session.completedCs3Names.isNotEmpty
+            ? session.completedCs3Names.toList(growable: false)
+            : enriched.skipProviders,
+        isBackground: isBackground,
+      );
       session.cs3Sub = _csEngine
           .resolveStreams(requestId: requestId, query: csQuery)
           .listen(
@@ -938,6 +951,7 @@ class StreamPrefetchController extends Notifier<Map<String, PrefetchSnapshot>> {
     if (_disposed ||
         session.disposed ||
         session.paused ||
+        session.probeInFlight ||
         session.runGeneration != runGen ||
         token.isCancelled) {
       return;
@@ -947,39 +961,44 @@ class StreamPrefetchController extends Notifier<Map<String, PrefetchSnapshot>> {
     final preRanked = _rank(session.rawStreams, enriched.title);
     if (preRanked.isEmpty) return;
 
-    final preOrdered = _buildOrderedDisplayList(session, enriched.title);
-    _putSnap(
-      snap.copyWith(
-        isProbing: true,
-        rankedStreams: preOrdered.displayList,
-        bestAutoPlayKey: preOrdered.bestAutoPlayKey,
-        clearBestAutoPlayKey: preOrdered.bestAutoPlayKey == null,
-      ),
-    );
-    await ref.read(streamSpeedProberProvider).probeTopCandidates(
-          preRanked,
-          maxProbes: 3,
-          expectedRuntimeMinutes: enriched.expectedRuntimeMinutes,
-          cancelToken: token,
-        );
-    if (_disposed ||
-        session.disposed ||
-        session.paused ||
-        session.runGeneration != runGen ||
-        token.isCancelled) {
-      return;
+    session.probeInFlight = true;
+    try {
+      final preOrdered = _buildOrderedDisplayList(session, enriched.title);
+      _putSnap(
+        snap.copyWith(
+          isProbing: true,
+          rankedStreams: preOrdered.displayList,
+          bestAutoPlayKey: preOrdered.bestAutoPlayKey,
+          clearBestAutoPlayKey: preOrdered.bestAutoPlayKey == null,
+        ),
+      );
+      await ref.read(streamSpeedProberProvider).probeTopCandidates(
+            preRanked,
+            maxProbes: 3,
+            expectedRuntimeMinutes: enriched.expectedRuntimeMinutes,
+            cancelToken: token,
+          );
+      if (_disposed ||
+          session.disposed ||
+          session.paused ||
+          session.runGeneration != runGen ||
+          token.isCancelled) {
+        return;
+      }
+      final postOrdered = _buildOrderedDisplayList(session, enriched.title);
+      final latest = state[session.key];
+      if (latest == null) return;
+      _putSnap(
+        latest.copyWith(
+          isProbing: false,
+          rankedStreams: postOrdered.displayList,
+          bestAutoPlayKey: postOrdered.bestAutoPlayKey,
+          clearBestAutoPlayKey: postOrdered.bestAutoPlayKey == null,
+        ),
+      );
+    } finally {
+      session.probeInFlight = false;
     }
-    final postOrdered = _buildOrderedDisplayList(session, enriched.title);
-    final latest = state[session.key];
-    if (latest == null) return;
-    _putSnap(
-      latest.copyWith(
-        isProbing: false,
-        rankedStreams: postOrdered.displayList,
-        bestAutoPlayKey: postOrdered.bestAutoPlayKey,
-        clearBestAutoPlayKey: postOrdered.bestAutoPlayKey == null,
-      ),
-    );
   }
 
   /// Returns the ranked stream list (up to [maxRankedStreams] = 50) with all

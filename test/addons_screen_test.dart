@@ -22,6 +22,10 @@ class _MemoryAddonsStorage extends AddonsStorage {
 
 class _TestFakeCsEngine implements CloudStreamEngine {
   @override
+  Future<BundledReposSeedResult> unpackBundledRepos() async =>
+      const BundledReposSeedResult.empty();
+
+  @override
   Future<void> cancelStreamResolution(String requestId) async {}
 
   @override

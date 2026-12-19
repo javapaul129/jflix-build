@@ -278,6 +278,11 @@ class StreamSpeedProber {
 
   static int? _sumExtinfSeconds(String playlist) {
     if (!playlist.contains('#EXTINF:')) return null;
+    // Only trust duration from finished VOD playlists so partial/event/rolling
+    // HLS manifests never trigger false runtimeMismatch removals mid-scan.
+    final isCompleteVod = playlist.contains('#EXT-X-ENDLIST') ||
+        playlist.contains('#EXT-X-PLAYLIST-TYPE:VOD');
+    if (!isCompleteVod) return null;
     double total = 0;
     var count = 0;
     for (final m in _extinfRegex.allMatches(playlist)) {

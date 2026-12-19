@@ -37,6 +37,7 @@ class StreamQuery extends Equatable {
     this.isAnime = false,
     this.preferredLanguages = const [],
     this.skipProviders = const [],
+    this.isBackground = false,
   });
 
   final String mediaType; // 'movie' | 'series'
@@ -57,6 +58,7 @@ class StreamQuery extends Equatable {
   final bool isAnime;
   final List<String> preferredLanguages;
   final List<String> skipProviders;
+  final bool isBackground;
 
   String get displaySubtitle {
     final parts = <String>[];
@@ -81,6 +83,7 @@ class StreamQuery extends Equatable {
     bool? isAnime,
     List<String>? preferredLanguages,
     List<String>? skipProviders,
+    bool? isBackground,
   }) =>
       StreamQuery(
         mediaType: mediaType,
@@ -102,6 +105,7 @@ class StreamQuery extends Equatable {
         isAnime: isAnime ?? this.isAnime,
         preferredLanguages: preferredLanguages ?? this.preferredLanguages,
         skipProviders: skipProviders ?? this.skipProviders,
+        isBackground: isBackground ?? this.isBackground,
       );
 
   @override
@@ -124,6 +128,7 @@ class StreamQuery extends Equatable {
         isAnime,
         preferredLanguages,
         skipProviders,
+        isBackground,
       ];
 }
 

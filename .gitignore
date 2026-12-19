@@ -70,3 +70,7 @@ Ic_launcher.png
 /android/build/
 
 /android/.kotlin/
+
+# Build-time bundled default CloudStream archives (generated in CI)
+assets/default_cs3/default_repos.zip
+assets/default_cs3/default_repos.zip.tmp

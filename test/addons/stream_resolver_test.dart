@@ -48,6 +48,10 @@ class _FakeCsResolverEngine implements CloudStreamEngine {
   StreamQuery? lastQuery;
 
   @override
+  Future<BundledReposSeedResult> unpackBundledRepos() async =>
+      const BundledReposSeedResult.empty();
+
+  @override
   Future<void> cancelStreamResolution(String requestId) async {
     cancelledRequests.add(requestId);
   }

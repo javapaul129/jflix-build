@@ -19,6 +19,10 @@ class _FakeCsEngine implements CloudStreamEngine {
   final List<String> uninstalledUids = [];
   final Map<String, bool> enabledMap = {};
   Cs3LoadStatus nextStatus = Cs3LoadStatus.loaded;
+  BundledReposSeedResult bundleResult = const BundledReposSeedResult.empty();
+
+  @override
+  Future<BundledReposSeedResult> unpackBundledRepos() async => bundleResult;
 
   @override
   Future<void> cancelStreamResolution(String requestId) async {}
@@ -286,6 +290,74 @@ void main() {
       expect(fakeEngine.uninstalledUids, contains(uid));
       store = container.read(addonsControllerProvider).requireValue;
       expect(store.installedCs3Plugins, isEmpty);
+    });
+
+    test('seeds bundled default repos once without overwriting existing state',
+        () async {
+      final tmpDir = await Directory.systemTemp.createTemp('jflix_seed_');
+      addTearDown(() => tmpDir.delete(recursive: true));
+      final stateFile = File('${tmpDir.path}/state.json');
+
+      final bundledRepo = AddedCloudStreamRepo(
+        id: 'cs_megix',
+        name: 'Megix Repo',
+        repoUrl: kOfficialCloudStreamRepos.first.repoUrl,
+        isOfficial: true,
+        plugins: const [
+          Cs3PluginMeta(
+            name: 'CineStream',
+            internalName: 'CineStream',
+            url: 'https://example.com/CineStream.cs3',
+            version: 1,
+          ),
+        ],
+      );
+      const bundledPlugin = InstalledCs3Plugin(
+        uid: 'cs_megix::CineStream',
+        repoId: 'cs_megix',
+        internalName: 'CineStream',
+        name: 'CineStream',
+        downloadUrl: 'https://example.com/CineStream.cs3',
+        localFilePath: '/tmp/CineStream.cs3',
+        loadStatus: Cs3LoadStatus.pending,
+      );
+
+      final fakeEngine = _FakeCsEngine()
+        ..bundleResult = BundledReposSeedResult(
+          found: true,
+          repos: [bundledRepo],
+          plugins: const [bundledPlugin],
+        );
+
+      final container = ProviderContainer(
+        overrides: [
+          addonsStorageProvider
+              .overrideWithValue(AddonsStorage(fileOverride: stateFile)),
+          cloudStreamEngineProvider.overrideWithValue(fakeEngine),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      final store = await container.read(addonsControllerProvider.future);
+      expect(store.defaultReposSeeded, isTrue);
+      expect(store.cloudStreamRepos.map((r) => r.id), ['cs_megix']);
+      expect(store.installedCs3Plugins.map((p) => p.uid), ['cs_megix::CineStream']);
+
+      // Removing a seeded repo stays removed on reload because defaultReposSeeded is persisted.
+      await container
+          .read(addonsControllerProvider.notifier)
+          .removeCloudStreamRepo('cs_megix');
+      final container2 = ProviderContainer(
+        overrides: [
+          addonsStorageProvider
+              .overrideWithValue(AddonsStorage(fileOverride: stateFile)),
+          cloudStreamEngineProvider.overrideWithValue(fakeEngine),
+        ],
+      );
+      addTearDown(container2.dispose);
+      final reloaded = await container2.read(addonsControllerProvider.future);
+      expect(reloaded.defaultReposSeeded, isTrue);
+      expect(reloaded.cloudStreamRepos, isEmpty);
     });
   });
 }

@@ -41,11 +41,13 @@ class Cs3StreamMatcher(
 ) {
     companion object {
         private const val TAG = "JFlixCs3Matcher"
-        private const val MAX_CONCURRENT_PROVIDERS = 2
-        private const val SEARCH_TIMEOUT_MS = 6_000L
-        private const val LOAD_TIMEOUT_MS = 6_000L
-        private const val LINKS_TIMEOUT_MS = 9_000L
-        private const val PROVIDER_BUDGET_MS = 14_000L
+        private const val FOREGROUND_CONCURRENCY = 10
+        private const val BACKGROUND_CONCURRENCY = 4
+        private const val SEARCH_TIMEOUT_MS = 4_500L
+        private const val LOAD_TIMEOUT_MS = 4_500L
+        private const val LINKS_TIMEOUT_MS = 7_500L
+        private const val PROVIDER_BUDGET_MS = 10_000L
+        private const val FAIL_DEPRIORITIZE_MS = 5 * 60 * 1000L
         private const val CACHE_TTL_MS = 20 * 60 * 1000L
         private const val MAX_CACHE_ENTRIES = 24
         private const val MIN_MATCH_SCORE = 0.72
@@ -79,10 +81,59 @@ class Cs3StreamMatcher(
         val episode: Int?,
     )
 
+    private data class ProviderHealth(
+        val successCount: Int = 0,
+        val consecutiveFailures: Int = 0,
+        val avgLatencyMs: Long = 0L,
+        val deprioritizedUntilMs: Long = 0L,
+    )
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val loadCache = ConcurrentHashMap<String, CachedLoad>()
+    private val providerHealth = ConcurrentHashMap<String, ProviderHealth>()
     private val mainHandler = Handler(Looper.getMainLooper())
+
+    private fun providerKey(provider: MainAPI): String =
+        "${provider.name.trim().lowercase()}|${provider.mainUrl.trim().lowercase()}"
+
+    private fun recordProviderSuccess(provider: MainAPI, elapsedMs: Int) {
+        val key = providerKey(provider)
+        synchronized(providerHealth) {
+            val prev = providerHealth[key]
+            val count = (prev?.successCount ?: 0) + 1
+            val avg = if (prev == null || prev.avgLatencyMs <= 0L) {
+                elapsedMs.toLong()
+            } else {
+                (prev.avgLatencyMs * 3L + elapsedMs.toLong()) / 4L
+            }
+            providerHealth[key] = ProviderHealth(
+                successCount = count,
+                consecutiveFailures = 0,
+                avgLatencyMs = avg,
+                deprioritizedUntilMs = 0L,
+            )
+        }
+    }
+
+    private fun recordProviderFailure(provider: MainAPI) {
+        val key = providerKey(provider)
+        val now = System.currentTimeMillis()
+        synchronized(providerHealth) {
+            val prev = providerHealth[key]
+            val failures = (prev?.consecutiveFailures ?: 0) + 1
+            providerHealth[key] = ProviderHealth(
+                successCount = prev?.successCount ?: 0,
+                consecutiveFailures = failures,
+                avgLatencyMs = prev?.avgLatencyMs ?: 0L,
+                deprioritizedUntilMs = if (failures >= 2) {
+                    now + FAIL_DEPRIORITIZE_MS
+                } else {
+                    prev?.deprioritizedUntilMs ?: 0L
+                },
+            )
+        }
+    }
 
     private fun putLoadCache(key: String, resp: LoadResponse) {
         val now = System.currentTimeMillis()
@@ -126,6 +177,7 @@ class Cs3StreamMatcher(
         val season = (args["season"] as? Number)?.toInt()
         val episode = (args["episode"] as? Number)?.toInt()
         val isAnime = args["isAnime"] == true
+        val isBackground = args["isBackground"] == true
         val preferredLanguages = (args["preferredLanguages"] as? List<*>)
             ?.mapNotNull { it?.toString()?.lowercase()?.trim() }
             ?.filter { it.isNotEmpty() }
@@ -148,7 +200,8 @@ class Cs3StreamMatcher(
         job = scope.launch(start = CoroutineStart.LAZY) {
             val isCancelled: () -> Boolean = { activeJobs[requestId] !== job }
             try {
-                val semaphore = Semaphore(MAX_CONCURRENT_PROVIDERS)
+                val concurrency = if (isBackground) BACKGROUND_CONCURRENCY else FOREGROUND_CONCURRENCY
+                val semaphore = Semaphore(concurrency)
                 providers.map { provider ->
                     async {
                         semaphore.withPermit {
@@ -226,21 +279,41 @@ class Cs3StreamMatcher(
         val primaryLang = preferredLanguages.getOrNull(0)
         val fallbackLang = preferredLanguages.getOrNull(1)
         val multiLangTags = setOf("uni", "multi", "all", "")
+        val now = System.currentTimeMillis()
 
+        // Deduplicate mirrored providers installed across multiple repos and
+        // push recently failing providers behind healthy, fast ones.
         return providers
             .filter { p ->
                 p.supportedTypes.any { it in wantedTypes } &&
                     p.name.trim().lowercase() !in skipProviders
             }
-            .sortedBy { p ->
-                val lang = p.lang.trim().lowercase()
-                when {
-                    primaryLang != null && lang == primaryLang -> 0
-                    lang in multiLangTags -> 1
-                    fallbackLang != null && lang == fallbackLang -> 2
-                    else -> 3
-                }
-            }
+            .distinctBy { providerKey(it) }
+            .sortedWith(
+                compareBy<MainAPI>(
+                    { p ->
+                        val h = providerHealth[providerKey(p)]
+                        if (h != null && h.deprioritizedUntilMs > now) 1 else 0
+                    },
+                    { p ->
+                        val lang = p.lang.trim().lowercase()
+                        when {
+                            primaryLang != null && lang == primaryLang -> 0
+                            lang in multiLangTags -> 1
+                            fallbackLang != null && lang == fallbackLang -> 2
+                            else -> 3
+                        }
+                    },
+                    { p ->
+                        val h = providerHealth[providerKey(p)]
+                        if (h != null && h.successCount > 0) 0 else 1
+                    },
+                    { p ->
+                        val h = providerHealth[providerKey(p)]
+                        if (h != null && h.avgLatencyMs > 0L) h.avgLatencyMs else Long.MAX_VALUE
+                    },
+                ),
+            )
     }
 
     private suspend fun resolveForSingleProvider(
@@ -264,6 +337,7 @@ class Cs3StreamMatcher(
         try {
             val result = withTimeoutOrNull(PROVIDER_BUDGET_MS) {
                 val loadResp = getOrLoadMedia(
+                    isCancelled = isCancelled,
                     provider = provider,
                     mediaType = mediaType,
                     title = title,
@@ -277,6 +351,7 @@ class Cs3StreamMatcher(
                     isAnime = isAnime,
                 ) ?: return@withTimeoutOrNull false
 
+                if (isCancelled()) return@withTimeoutOrNull false
                 val dataUrl = selectDataUrl(loadResp, mediaType, season, episode)
                     ?: return@withTimeoutOrNull false
 
@@ -301,6 +376,7 @@ class Cs3StreamMatcher(
             if (isCancelled()) return
             val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).toInt()
             if (result == null) {
+                recordProviderFailure(provider)
                 postEvent(
                     mapOf(
                         "requestId" to requestId,
@@ -311,6 +387,7 @@ class Cs3StreamMatcher(
                     ),
                 )
             } else {
+                if (streamCount > 0) recordProviderSuccess(provider, elapsedMs)
                 postEvent(
                     mapOf(
                         "requestId" to requestId,
@@ -325,6 +402,7 @@ class Cs3StreamMatcher(
             throw ce
         } catch (t: Throwable) {
             if (isCancelled()) return
+            recordProviderFailure(provider)
             val elapsedMs = ((System.nanoTime() - startNs) / 1_000_000L).toInt()
             Log.w(TAG, "Provider ${provider.name} failed", t)
             postEvent(
@@ -340,6 +418,7 @@ class Cs3StreamMatcher(
     }
 
     private suspend fun getOrLoadMedia(
+        isCancelled: () -> Boolean,
         provider: MainAPI,
         mediaType: String,
         title: String,
@@ -367,6 +446,7 @@ class Cs3StreamMatcher(
             if (!malId.isNullOrBlank()) add(SyncIdName.MyAnimeList to malId)
         }
         for ((syncName, syncVal) in syncCandidates) {
+            if (isCancelled()) return null
             if (syncName in provider.supportedSyncNames) {
                 val url = runCatching {
                     withTimeout(LOAD_TIMEOUT_MS) { provider.getLoadUrl(syncName, syncVal) }
@@ -399,6 +479,7 @@ class Cs3StreamMatcher(
         var bestHit: SearchResponse? = null
         var bestScore = 0.0
         for (q in queries) {
+            if (isCancelled()) return null
             val hits = runCatching {
                 withTimeout(SEARCH_TIMEOUT_MS) { provider.search(q) }
             }.getOrNull().orEmpty()

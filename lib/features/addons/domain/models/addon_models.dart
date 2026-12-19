@@ -601,6 +601,7 @@ class AddonsStoreState extends Equatable {
     this.schemaVersion = 1,
     this.safetyAccepted = false,
     this.showNsfw = false,
+    this.defaultReposSeeded = false,
     this.stremioAddons = const [],
     this.cloudStreamRepos = const [],
     this.installedCs3Plugins = const [],
@@ -609,6 +610,7 @@ class AddonsStoreState extends Equatable {
   final int schemaVersion;
   final bool safetyAccepted;
   final bool showNsfw;
+  final bool defaultReposSeeded;
   final List<InstalledStremioAddon> stremioAddons;
   final List<AddedCloudStreamRepo> cloudStreamRepos;
   final List<InstalledCs3Plugin> installedCs3Plugins;
@@ -628,6 +630,7 @@ class AddonsStoreState extends Equatable {
   AddonsStoreState copyWith({
     bool? safetyAccepted,
     bool? showNsfw,
+    bool? defaultReposSeeded,
     List<InstalledStremioAddon>? stremioAddons,
     List<AddedCloudStreamRepo>? cloudStreamRepos,
     List<InstalledCs3Plugin>? installedCs3Plugins,
@@ -636,6 +639,7 @@ class AddonsStoreState extends Equatable {
         schemaVersion: schemaVersion,
         safetyAccepted: safetyAccepted ?? this.safetyAccepted,
         showNsfw: showNsfw ?? this.showNsfw,
+        defaultReposSeeded: defaultReposSeeded ?? this.defaultReposSeeded,
         stremioAddons: stremioAddons ?? this.stremioAddons,
         cloudStreamRepos: cloudStreamRepos ?? this.cloudStreamRepos,
         installedCs3Plugins: installedCs3Plugins ?? this.installedCs3Plugins,
@@ -645,6 +649,7 @@ class AddonsStoreState extends Equatable {
         schemaVersion: (j['schemaVersion'] as num?)?.toInt() ?? 1,
         safetyAccepted: j['safetyAccepted'] == true,
         showNsfw: j['showNsfw'] == true,
+        defaultReposSeeded: j['defaultReposSeeded'] == true,
         stremioAddons: ((j['stremioAddons'] as List?) ?? const [])
             .whereType<Map<String, dynamic>>()
             .map(InstalledStremioAddon.fromJson)
@@ -663,6 +668,7 @@ class AddonsStoreState extends Equatable {
         'schemaVersion': schemaVersion,
         'safetyAccepted': safetyAccepted,
         'showNsfw': showNsfw,
+        'defaultReposSeeded': defaultReposSeeded,
         'stremioAddons': stremioAddons.map((a) => a.toJson()).toList(),
         'cloudStreamRepos': cloudStreamRepos.map((r) => r.toJson()).toList(),
         'installedCs3Plugins':
@@ -674,6 +680,7 @@ class AddonsStoreState extends Equatable {
         schemaVersion,
         safetyAccepted,
         showNsfw,
+        defaultReposSeeded,
         stremioAddons,
         cloudStreamRepos,
         installedCs3Plugins,

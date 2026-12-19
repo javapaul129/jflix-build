@@ -35,7 +35,7 @@ class AboutJFlix extends StatelessWidget {
         const Center(child: PixelMark(height: 52)),
         const SizedBox(height: 14),
         const Center(
-            child: Text('Version 2.0.0',
+            child: Text('Version 2.0.1',
                 style: TextStyle(color: AppColors.textMuted))),
         const SizedBox(height: 40),
         const Text('DESIGN & DEVELOPMENT',
@@ -68,7 +68,7 @@ class AboutJFlix extends StatelessWidget {
             onTap: () => showLicensePage(
                 context: context,
                 applicationName: 'JFlix',
-                applicationVersion: '2.0.0')),
+                applicationVersion: '2.0.1')),
         ListTile(
             contentPadding: EdgeInsets.zero,
             title: const Text('GNU GPL v3'),

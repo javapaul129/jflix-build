@@ -1,6 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
@@ -334,6 +335,10 @@ class PlayerSessionController extends ChangeNotifier {
       safeSet('audio-channels', 'stereo'),
       safeSet('ad-lavc-downmix', 'yes'),
       safeSet('audio-normalize-downmix', 'yes'),
+      // Keep the audio filter graph completely empty so volume boost never
+      // rebuilds lavfi or kills audio on mobile libmpv builds (where filters
+      // like alimiter may be stripped or fail asynchronously).
+      safeSet('af', ''),
       safeSet('volume-max', '${PlaybackPreferences.maxVolumeBoostPercent}'),
       // Text is drawn by CaptionView. Only image-based tracks use the native overlay.
       safeSet('sub-auto', 'no'),
@@ -343,40 +348,40 @@ class PlayerSessionController extends ChangeNotifier {
     await _applyNativeVolumeBoost(prefs.volumeBoostPercent);
   }
 
-  /// Applies real PCM software volume amplification via libmpv's FFmpeg
-  /// `lavfi` filter chain with a peak limiter to reduce clipping/distortion,
-  /// falling back to mpv's built-in softvol (`volume` up to `volume-max`) if
-  /// `af` is rejected by a device build.
-  Future<void> _applyNativeVolumeBoost(int percent) async {
-    if (_disposed) return;
-    final platform = _player.platform;
-    if (platform is! NativePlayer) return;
+  /// Maps UI volume boost (`100%..300%` -> `0 dB..+12 dB`) onto libmpv's cubic
+  /// `volume` scale (`gain = (vol / 100)^3`, i.e. `dB = 60 * log10(vol / 100)`):
+  /// 100% = 100.0 (0 dB), 150% = 112.2 (+3 dB), 200% = 125.9 (+6 dB),
+  /// 250% = 141.3 (+9 dB), 300% = 158.5 (+12 dB).
+  static double mpvVolumeForBoostPercent(int percent) {
     final clamped = percent.clamp(
       PlaybackPreferences.minVolumeBoostPercent,
       PlaybackPreferences.maxVolumeBoostPercent,
     );
-    if (clamped <= 100) {
-      try {
-        await platform.setProperty('af', '');
-      } catch (_) {}
-      try {
-        await platform.setProperty('volume', '100');
-      } catch (_) {}
-      return;
-    }
+    if (clamped <= 100) return 100.0;
+    final db = (clamped - 100) * 0.06;
+    return (100.0 * math.pow(10.0, db / 60.0)).toDouble().clamp(
+      100.0,
+      PlaybackPreferences.maxVolumeBoostPercent.toDouble(),
+    );
+  }
 
-    // Perceptual dB scale: 100% = 0dB, 150% = +3dB, 200% = +6dB,
-    // 250% = +9dB, 300% = +12dB (with peak ceiling limiter at 0.95).
-    final db = ((clamped - 100) * 0.06).toStringAsFixed(2);
-    final filter =
-        'lavfi=[volume=volume=${db}dB,alimiter=limit=0.95:attack=5:release=50:level=disabled]';
+  /// Applies smooth, zero-glitch software amplification via libmpv's built-in
+  /// `volume` scalar (no `af`/`lavfi` filter graph teardown, no audio drops,
+  /// instant real-time updates like dedicated Sound Booster apps).
+  Future<void> _applyNativeVolumeBoost(int percent) async {
+    if (_disposed) return;
+    final platform = _player.platform;
+    if (platform is! NativePlayer) return;
+    final targetVolume = mpvVolumeForBoostPercent(percent);
     try {
-      await platform.setProperty('af', filter);
-      await platform.setProperty('volume', '100');
+      await platform.setProperty('volume', targetVolume.toStringAsFixed(1));
     } catch (_) {
       try {
-        await platform.setProperty('volume-max', '300');
-        await platform.setProperty('volume', '$clamped');
+        await platform.setProperty(
+          'volume-max',
+          '${PlaybackPreferences.maxVolumeBoostPercent}',
+        );
+        await platform.setProperty('volume', targetVolume.toStringAsFixed(1));
       } catch (_) {}
     }
   }
@@ -532,22 +537,43 @@ class PlayerSessionController extends ChangeNotifier {
         }
 
         // Instant TMDB runtime verification: reject trailers or wrong movies/episodes
-        // as soon as mpv reads container headers (<500ms), hide the bad link from
-        // the Links sheet, and switch cleanly to the next valid link.
+        // after a short confirmation wait so transient initial HLS segment durations
+        // never falsely delete valid streams from the Sources list.
         final active = _state.activeStream;
         final expectedMin = _state.query.expectedRuntimeMinutes;
         if (active != null &&
             expectedMin != null &&
             expectedMin > 0 &&
+            dur.inSeconds >= 3 &&
             !isDurationCompatibleWithRuntime(dur.inSeconds, expectedMin)) {
-          container
-              .read(streamPrefetchControllerProvider.notifier)
-              .markStreamRuntimeMismatch(_currentPrefetchKey, active.stream);
-          unawaited(_player.stop());
-          _handleActiveStreamFailure(
-            'Skipped mismatched video (${dur.inMinutes}m vs ${expectedMin}m)',
-            forceFailover: true,
-          );
+          final openGen = _openGeneration;
+          final activeKey = active.dedupKey;
+          final observedSec = dur.inSeconds;
+          Future<void>.delayed(const Duration(milliseconds: 600), () {
+            if (_disposed ||
+                openGen != _openGeneration ||
+                _state.activeStream?.dedupKey != activeKey) {
+              return;
+            }
+            final confirmedDur = _player.state.duration;
+            if (confirmedDur <= Duration.zero ||
+                confirmedDur.inSeconds < 3 ||
+                confirmedDur.inSeconds > observedSec + 15 ||
+                isDurationCompatibleWithRuntime(
+                  confirmedDur.inSeconds,
+                  expectedMin,
+                )) {
+              return;
+            }
+            container
+                .read(streamPrefetchControllerProvider.notifier)
+                .markStreamRuntimeMismatch(_currentPrefetchKey, active.stream);
+            unawaited(_player.stop());
+            _handleActiveStreamFailure(
+              'Skipped mismatched video (${confirmedDur.inMinutes}m vs ${expectedMin}m)',
+              forceFailover: true,
+            );
+          });
           return;
         }
 
@@ -1974,9 +2000,9 @@ class PlayerSessionController extends ChangeNotifier {
     _showStatusBanner('Restored default resolution');
   }
 
-  /// Adjusts the real libmpv audio booster (100% = off, up to 300% = +12 dB
-  /// with soft peak limiting). Pass `persist: false` during live slider drag
-  /// to debounce filter graph updates and prevent audio clicks.
+  /// Adjusts real-time libmpv software volume boost (`100%` = 0 dB up to
+  /// `300%` = +12 dB) with zero filter graph reload or audio interruption.
+  /// Pass `persist: false` during live slider drag to coalesce platform calls.
   void setVolumeBoost(int percent, {bool persist = true}) {
     final clamped = percent.clamp(
       PlaybackPreferences.minVolumeBoostPercent,
@@ -1994,7 +2020,7 @@ class PlayerSessionController extends ChangeNotifier {
             .setVolumeBoostPercent(clamped),
       );
     } else {
-      _volumeApplyTimer = Timer(const Duration(milliseconds: 80), () {
+      _volumeApplyTimer = Timer(const Duration(milliseconds: 30), () {
         _volumeApplyTimer = null;
         if (!_disposed) {
           unawaited(_applyNativeVolumeBoost(_volumeBoostPercent));

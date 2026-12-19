@@ -44,6 +44,11 @@ class CloudStreamChannelHandler(appContext: Context) :
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+            "unpackBundledRepos" -> {
+                scope.launch {
+                    result.success(pluginManager.unpackBundledRepos())
+                }
+            }
             "loadSavedPlugins" -> {
                 @Suppress("UNCHECKED_CAST")
                 val plugins = call.argument<List<Map<String, Any?>>>("plugins") ?: emptyList()

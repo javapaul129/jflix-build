@@ -1634,8 +1634,8 @@ class _VolumeBoosterSection extends StatelessWidget {
             const SizedBox(height: 6),
             Text(
               boostPercent > 200
-                  ? 'High boost · peak limiter active to reduce distortion.'
-                  : 'Real libmpv software boost with peak limiter.',
+                  ? 'High boost · may distort on very loud scenes.'
+                  : 'Real-time software boost (no audio reset).',
               style: _inter(
                 fontSize: 10,
                 color: _ModalColors.textFaint,

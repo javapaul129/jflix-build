@@ -2,7 +2,7 @@
 
 # JFlix for Android
 
-**Version 2.0.0 (4)** · Android application ID `app.jflix.client`
+**Version 2.0.1 (5)** · Android application ID `app.jflix.client`
 
 Design and development of the JFlix edition by [John Paul T. Camerino](https://www.facebook.com/johnpaul.camerino).
 
@@ -10,7 +10,7 @@ Design and development of the JFlix edition by [John Paul T. Camerino](https://w
 
 Open **Home → Open link** and enter a direct video URL. For external captions, enter a second URL pointing to an SRT or WebVTT file. Use HTTPS for private links. JFlix accepts HTTP for local media servers. Opening the same video URL again lets the player look up your saved position using a hash of the URL.
 
-Browse public film and TV metadata with Cinemeta. Open **My JFlix → Addons** to configure trusted Stremio or CloudStream providers. The app includes no subscriptions, video files or preinstalled stream providers. Catalog entries can have no playable sources. Only use media and providers you are authorized to access. CloudStream extensions run third-party code in the app process. Review the publisher before installing one.
+Browse public film and TV metadata with Cinemeta. Open **My JFlix → Addons** to manage the pre-installed default CloudStream repositories (Megix, CNC, Phisher, Cinephile, Reflex, Raghav, AllForU, and CloudStream Providers — bundled at build time via `tool/bundle_default_repos.py` and unpacked on first launch, with automatic background fallback if any repo was unreachable during build) or add trusted Stremio addons. Only use media and providers you are authorized to access. CloudStream extensions run third-party code in the app process. Review the publisher before adding custom repositories.
 
 For TMDB account features, choose **Connect TMDB** and approve the sign-in request in your browser (just like OpenFlix). A default TMDB v3 catalog key is preconfigured for out-of-the-box login, and `--dart-define=TMDB_API_KEY=...` can still override it at build time. This product uses the TMDB API but is not endorsed or certified by TMDB.
 

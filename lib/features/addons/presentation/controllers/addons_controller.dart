@@ -84,7 +84,7 @@ class AddonsController extends AsyncNotifier<AddonsStoreState> {
     final hasInterrupted = rawLoaded.installedCs3Plugins.any(
       (p) => p.loadStatus == Cs3LoadStatus.downloading,
     );
-    final loaded = hasInterrupted
+    var loaded = hasInterrupted
         ? rawLoaded.copyWith(
             installedCs3Plugins: [
               for (final p in rawLoaded.installedCs3Plugins)
@@ -98,14 +98,87 @@ class AddonsController extends AsyncNotifier<AddonsStoreState> {
             ],
           )
         : rawLoaded;
-    if (hasInterrupted) {
+    var needsSave = hasInterrupted;
+
+    // Seed all 8 default CloudStream repositories once on first launch (or
+    // upgrade from an older build without `defaultReposSeeded`). Pre-bundled
+    // archives unpack instantaneously from app assets on Android with zero
+    // network wait; any repo missing from the bundle falls back to background
+    // download so new users never have to install them manually.
+    final missingOfficialRepos = <OfficialCloudStreamRepoEntry>[];
+    if (!loaded.defaultReposSeeded) {
+      final bundle = await _csEngine.unpackBundledRepos();
+      if (bundle.found) {
+        final existingRepoIds = {
+          for (final r in loaded.cloudStreamRepos) r.id,
+        };
+        final existingPluginUids = {
+          for (final p in loaded.installedCs3Plugins) p.uid,
+        };
+        final mergedRepos = [
+          ...loaded.cloudStreamRepos,
+          for (final r in bundle.repos)
+            if (!existingRepoIds.contains(r.id)) r,
+        ];
+        final mergedPlugins = [
+          ...loaded.installedCs3Plugins,
+          for (final p in bundle.plugins)
+            if (!existingPluginUids.contains(p.uid)) p,
+        ];
+        loaded = loaded.copyWith(
+          defaultReposSeeded: true,
+          cloudStreamRepos: mergedRepos,
+          installedCs3Plugins: mergedPlugins,
+        );
+        needsSave = true;
+      } else if (Platform.isAndroid) {
+        loaded = loaded.copyWith(defaultReposSeeded: true);
+        needsSave = true;
+      }
+
+      if (Platform.isAndroid || bundle.found) {
+        final presentIds = {for (final r in loaded.cloudStreamRepos) r.id};
+        for (final official in kOfficialCloudStreamRepos) {
+          if (!presentIds.contains(official.id)) {
+            missingOfficialRepos.add(official);
+          }
+        }
+      }
+    }
+
+    if (needsSave) {
       unawaited(_storage.save(loaded));
     }
     if (!_savedPluginsBootstrapped && loaded.installedCs3Plugins.isNotEmpty) {
       _savedPluginsBootstrapped = true;
       unawaited(_bootstrapSavedCs3Plugins(loaded));
     }
+    if (missingOfficialRepos.isNotEmpty && Platform.isAndroid) {
+      unawaited(_installMissingOfficialRepos(missingOfficialRepos));
+    }
     return loaded;
+  }
+
+  Future<void> _installMissingOfficialRepos(
+    List<OfficialCloudStreamRepoEntry> missing,
+  ) async {
+    var cursor = 0;
+    Future<void> worker() async {
+      while (cursor < missing.length) {
+        final entry = missing[cursor++];
+        try {
+          await installCloudStreamRepoComplete(
+            entry.repoUrl,
+            official: entry,
+          );
+        } catch (e) {
+          debugPrint('Default repo seed failed for ${entry.id}: $e');
+        }
+      }
+    }
+
+    final concurrency = missing.length < 2 ? missing.length : 2;
+    await Future.wait([for (var i = 0; i < concurrency; i++) worker()]);
   }
 
   void _initDeepLinkListener() {
@@ -544,7 +617,7 @@ class AddonsController extends AsyncNotifier<AddonsStoreState> {
         ),
       );
 
-      // Run up to 4 concurrent native .cs3 downloads + loads with coalesced
+      // Run up to 8 concurrent native .cs3 downloads + loads with coalesced
       // state updates and periodic persistence (no file-rename races).
       var cursor = 0;
       Future<void> worker() async {
@@ -573,7 +646,7 @@ class AddonsController extends AsyncNotifier<AddonsStoreState> {
               failed: failed,
             ),
           );
-          if (completed % 4 == 0) {
+          if (completed % 6 == 0) {
             final snap = state.valueOrNull;
             if (snap != null) {
               unawaited(_storage.save(snap));
@@ -582,7 +655,7 @@ class AddonsController extends AsyncNotifier<AddonsStoreState> {
         }
       }
 
-      final concurrency = candidates.length < 4 ? candidates.length : 4;
+      final concurrency = candidates.length < 8 ? candidates.length : 8;
       await Future.wait([for (var i = 0; i < concurrency; i++) worker()]);
 
       final finalState = state.valueOrNull;

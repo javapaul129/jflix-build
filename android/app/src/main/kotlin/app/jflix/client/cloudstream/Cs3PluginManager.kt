@@ -18,18 +18,22 @@ import com.lagradost.cloudstream3.plugins.PluginManager
 import com.lagradost.cloudstream3.utils.ExtractorApi
 import com.lagradost.cloudstream3.utils.extractorApis
 import dalvik.system.PathClassLoader
+import io.flutter.FlutterInjector
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import java.io.BufferedInputStream
 import java.io.File
+import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
 
 data class Cs3Manifest(
     val name: String? = null,
@@ -51,6 +55,7 @@ data class LoadedPluginHandle(
 class Cs3PluginManager(private val appContext: Context) {
     companion object {
         private const val TAG = "JFlixCs3Manager"
+        private const val BUNDLED_REPOS_ASSET = "assets/default_cs3/default_repos.zip"
     }
 
     private val mapper = jacksonObjectMapper().configure(
@@ -218,25 +223,122 @@ class Cs3PluginManager(private val appContext: Context) {
         localFilePath: String,
         enabled: Boolean,
     ): Map<String, Any?> = withContext(Dispatchers.IO) {
+        val file = File(localFilePath)
+        if (!file.exists()) {
+            return@withContext failureResult("Plugin file missing on disk: $localFilePath")
+        }
+        val alreadyLoaded = loadedHandles[uid]
+        if (alreadyLoaded != null) {
+            alreadyLoaded.enabled = enabled
+            return@withContext successResult(alreadyLoaded)
+        }
+        val manifest = try {
+            readAndValidateCs3Archive(file)
+        } catch (t: Throwable) {
+            Log.e(TAG, "loadSavedPlugin validation failed for $uid", t)
+            return@withContext failureResult("${t::class.java.simpleName}: ${t.message ?: "Load failed"}")
+        }
         val hostCtx = getOrCreatePluginHostContext()
         mutex.withLock {
-            val file = File(localFilePath)
-            if (!file.exists()) {
-                return@withLock failureResult("Plugin file missing on disk: $localFilePath")
-            }
             try {
                 if (loadedHandles.containsKey(uid)) {
                     loadedHandles[uid]?.enabled = enabled
                     val h = loadedHandles[uid]!!
                     return@withLock successResult(h)
                 }
-                val manifest = readAndValidateCs3Archive(file)
                 loadFileLocked(uid, file, manifest, enabled, hostCtx)
             } catch (t: Throwable) {
                 Log.e(TAG, "loadSavedPlugin failed for $uid", t)
                 failureResult("${t::class.java.simpleName}: ${t.message ?: "Load failed"}")
             }
         }
+    }
+
+    /**
+     * Extracts build-time bundled default CloudStream repositories from
+     * `assets/default_cs3/default_repos.zip` into app-private read-only storage.
+     * Existing non-empty plugin files are preserved so user updates are never clobbered.
+     */
+    suspend fun unpackBundledRepos(): Map<String, Any?> = withContext(Dispatchers.IO) {
+        val assetKey = runCatching {
+            FlutterInjector.instance().flutterLoader().getLookupKeyForAsset(BUNDLED_REPOS_ASSET)
+        }.getOrElse {
+            return@withContext mapOf("found" to false)
+        }
+
+        val rootDir = pluginsRootDir()
+        val rootCanonical = rootDir.canonicalPath + File.separator
+        var manifestJson: String? = null
+        val extractedPaths = mutableMapOf<String, String>()
+
+        try {
+            appContext.assets.open(assetKey).use { rawIn ->
+                ZipInputStream(BufferedInputStream(rawIn, 32 * 1024)).use { zis ->
+                    val buffer = ByteArray(16 * 1024)
+                    while (true) {
+                        val entry = zis.nextEntry ?: break
+                        try {
+                            if (entry.isDirectory) continue
+                            val name = entry.name.replace('\\', '/')
+                            if (name == "manifest.json") {
+                                manifestJson = zis.readBytes().toString(Charsets.UTF_8)
+                            } else if (name.startsWith("plugins/") && name.endsWith(".cs3")) {
+                                val parts = name.split('/')
+                                if (parts.size != 3) continue
+                                val repoDir = File(rootDir, sanitizeSegment(parts[1])).apply { mkdirs() }
+                                val targetFile = File(repoDir, sanitizeSegment(parts[2]))
+                                if (!targetFile.canonicalPath.startsWith(rootCanonical)) continue
+
+                                if (!targetFile.exists() || targetFile.length() == 0L) {
+                                    val tmp = File(repoDir, "${targetFile.name}.${System.nanoTime()}.tmp")
+                                    try {
+                                        FileOutputStream(tmp).use { out ->
+                                            while (true) {
+                                                val read = zis.read(buffer)
+                                                if (read <= 0) break
+                                                out.write(buffer, 0, read)
+                                            }
+                                        }
+                                        if (targetFile.exists()) {
+                                            targetFile.setWritable(true)
+                                            targetFile.delete()
+                                        }
+                                        if (!tmp.renameTo(targetFile)) {
+                                            tmp.copyTo(targetFile, overwrite = true)
+                                            tmp.delete()
+                                        }
+                                        targetFile.setReadOnly()
+                                    } catch (t: Throwable) {
+                                        runCatching { tmp.delete() }
+                                        Log.w(TAG, "Failed extracting bundled entry $name", t)
+                                        continue
+                                    }
+                                }
+                                extractedPaths[name] = targetFile.absolutePath
+                            }
+                        } finally {
+                            zis.closeEntry()
+                        }
+                    }
+                }
+            }
+        } catch (_: FileNotFoundException) {
+            return@withContext mapOf("found" to false)
+        } catch (t: Throwable) {
+            Log.e(TAG, "unpackBundledRepos failed", t)
+            return@withContext mapOf("found" to false)
+        }
+
+        val json = manifestJson
+        if (json.isNullOrBlank()) {
+            return@withContext mapOf("found" to false)
+        }
+        Log.i(TAG, "Unpacked bundled default repos: ${extractedPaths.size} .cs3 files ready")
+        mapOf(
+            "found" to true,
+            "manifestJson" to json,
+            "extractedPaths" to extractedPaths,
+        )
     }
 
     suspend fun setPluginEnabled(uid: String, enabled: Boolean): Boolean =

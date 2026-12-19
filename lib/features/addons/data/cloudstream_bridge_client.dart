@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -70,7 +71,26 @@ class Cs3ResolutionCompleteEvent extends Cs3StreamEvent {
   const Cs3ResolutionCompleteEvent(super.requestId);
 }
 
+class BundledReposSeedResult {
+  const BundledReposSeedResult({
+    this.found = false,
+    this.repos = const [],
+    this.plugins = const [],
+  });
+
+  const BundledReposSeedResult.empty()
+      : found = false,
+        repos = const [],
+        plugins = const [];
+
+  final bool found;
+  final List<AddedCloudStreamRepo> repos;
+  final List<InstalledCs3Plugin> plugins;
+}
+
 abstract interface class CloudStreamEngine {
+  Future<BundledReposSeedResult> unpackBundledRepos();
+
   Future<Map<String, Cs3InstallOutcome>> loadSavedPlugins(
     List<InstalledCs3Plugin> plugins,
   );
@@ -109,6 +129,56 @@ class AndroidCloudStreamEngine implements CloudStreamEngine {
         }
         return const <String, dynamic>{};
       });
+
+  @override
+  Future<BundledReposSeedResult> unpackBundledRepos() async {
+    if (!Platform.isAndroid) return const BundledReposSeedResult.empty();
+    try {
+      final raw = await _methodChannel.invokeMethod<Map<dynamic, dynamic>>(
+        'unpackBundledRepos',
+      );
+      if (raw == null || raw['found'] != true) {
+        return const BundledReposSeedResult.empty();
+      }
+      final manifestStr = raw['manifestJson']?.toString();
+      if (manifestStr == null || manifestStr.trim().isEmpty) {
+        return const BundledReposSeedResult.empty();
+      }
+      final decoded = jsonDecode(manifestStr);
+      if (decoded is! Map<String, dynamic>) {
+        return const BundledReposSeedResult.empty();
+      }
+      final extracted = <String, String>{};
+      if (raw['extractedPaths'] is Map) {
+        (raw['extractedPaths'] as Map).forEach((k, v) {
+          if (k != null && v != null) extracted[k.toString()] = v.toString();
+        });
+      }
+      final repos = ((decoded['repos'] as List?) ?? const [])
+          .whereType<Map>()
+          .map((m) => AddedCloudStreamRepo.fromJson(Map<String, dynamic>.from(m)))
+          .toList(growable: false);
+      final plugins = <InstalledCs3Plugin>[];
+      for (final rawPlugin in (decoded['plugins'] as List?) ?? const []) {
+        if (rawPlugin is! Map) continue;
+        final m = Map<String, dynamic>.from(rawPlugin);
+        final zipEntry = m['zipEntry']?.toString();
+        final localPath = zipEntry != null ? extracted[zipEntry] : null;
+        if (localPath == null || localPath.isEmpty) continue;
+        m['localFilePath'] = localPath;
+        m['loadStatus'] = Cs3LoadStatus.pending.name;
+        plugins.add(InstalledCs3Plugin.fromJson(m));
+      }
+      return BundledReposSeedResult(
+        found: true,
+        repos: repos,
+        plugins: plugins,
+      );
+    } catch (e) {
+      debugPrint('unpackBundledRepos error: $e');
+      return const BundledReposSeedResult.empty();
+    }
+  }
 
   @override
   Future<Map<String, Cs3InstallOutcome>> loadSavedPlugins(
@@ -349,6 +419,7 @@ class AndroidCloudStreamEngine implements CloudStreamEngine {
         'episode': query.episode,
         'episodeTitle': query.episodeTitle,
         'isAnime': query.isAnime,
+        'isBackground': query.isBackground,
         'preferredLanguages': query.preferredLanguages,
         'skipProviders': query.skipProviders,
       });

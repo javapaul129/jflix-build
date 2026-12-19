@@ -1,7 +1,7 @@
 name: pixel
 description: JFlix — an open, modular media aggregator (Stremio addon protocol v3).
 publish_to: "none"
-version: 2.0.0+4
+version: 2.0.1+5
 
 environment:
   sdk: ">=3.3.0 <4.0.0"
@@ -49,6 +49,7 @@ flutter:
   uses-material-design: true
   assets:
     - assets/
+    - assets/default_cs3/
 
   fonts:
     - family: Inter
