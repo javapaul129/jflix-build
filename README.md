@@ -6,6 +6,58 @@
 
 Design and development of the JFlix edition by [John Paul T. Camerino](https://www.facebook.com/johnpaul.camerino).
 
+## Download
+
+Download the latest Android APK from the [JFlix Releases](https://github.com/javapaul129/jflix-build/releases). The arm64 APK is recommended for most modern Android phones.
+
+## Features
+
+### Movies, TV, and catalog browsing
+- Browse public movie and TV metadata through Cinemeta.
+- Connect a TMDB account for TMDB-powered catalog features.
+- View titles, artwork, descriptions, and episode information where available from the selected catalog or provider.
+
+### Providers and addons
+- Eight default CloudStream repositories are bundled with the app: Megix, CNC, Phisher, Cinephile, Reflex, Raghav, AllForU, and CloudStream Providers.
+- Bundled repositories are unpacked on first launch, with automatic background fallback if a repository was unreachable during the build.
+- Add and manage trusted Stremio addons.
+- Fast stream scanning with higher foreground concurrency, provider deduplication, healthy-provider prioritization, tighter timeouts, and resumable scan sessions.
+- Only use media, addons, and providers you are authorized to access. CloudStream extensions run third-party code inside the app process, so review publishers before adding custom repositories.
+
+### Direct playback
+- Open a direct video URL from **Home → Open link**.
+- Add an external SRT or WebVTT subtitle URL.
+- HTTPS is supported for private links, and HTTP is accepted for local media servers.
+- Saved playback position can be restored when the same video URL is opened again.
+
+### Player experience
+- Swipe on the left side to adjust player brightness.
+- Swipe on the right side to adjust volume, including volume boost up to 300%.
+- Double-tap the left or right side to skip backward or forward by 5, 10, 15, or 30 seconds.
+- Tap the center to show or hide controls.
+- Lock the player to prevent accidental touches.
+- Pinch to switch video fit mode.
+- Choose available audio and subtitle tracks where supported by the source.
+
+### Subtitle customization
+- Resize subtitle text from 60% to 200%.
+- Move subtitles vertically.
+- Choose white, yellow, or cyan text.
+- Adjust subtitle background opacity.
+- Reset subtitle appearance to defaults at any time.
+
+### Personalization and privacy
+- Local preferences for playback, skip interval, and subtitle appearance.
+- No JFlix account is required for direct-link playback.
+- TMDB account connection is optional and completed through browser approval.
+
+## What is new in JFlix 2.0.1
+
+- Improved volume booster using native playback volume up to 300%, designed to prevent the refresh and audio-loss issue from the earlier booster.
+- Faster first stream scan through improved provider concurrency, deduplication, prioritization, timeout handling, and more responsive scan updates.
+- All eight default CloudStream repositories are now bundled at build time for a smoother first launch.
+- Improved handling of resumable stream scans and HLS runtime checks to reduce false-positive stream drops.
+
 ## Start watching
 
 Open **Home → Open link** and enter a direct video URL. For external captions, enter a second URL pointing to an SRT or WebVTT file. Use HTTPS for private links. JFlix accepts HTTP for local media servers. Opening the same video URL again lets the player look up your saved position using a hash of the URL.
