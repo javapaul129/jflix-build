@@ -14,7 +14,7 @@ class CloudStreamRepoService {
 
   static final RegExp _shortcodePattern = RegExp(r'^[A-Za-z0-9_-]{3,32}$');
   static final RegExp _githubRepoPattern = RegExp(
-    r'^https?://(?:www\.)?github\.com/([^/]+)/([^/]+?)(?:\.git)?/?$',
+    r'^https://(?:www\.)?github\.com/([^/]+)/([^/]+?)(?:\.git)?/?$',
     caseSensitive: false,
   );
 
@@ -50,18 +50,19 @@ class CloudStreamRepoService {
         ),
       );
       final resolved = res.realUri.toString();
-      if (resolved.isNotEmpty && resolved != shortUrl) {
+      if (resolved.startsWith('https://') && resolved != shortUrl) {
         return resolved;
       }
-      return shortUrl;
+      throw const FormatException(
+        'Shortcode did not resolve to an HTTPS repository URL.',
+      );
     }
 
     final uri = Uri.tryParse(trimmed);
-    if (uri == null ||
-        !uri.hasScheme ||
-        !(uri.scheme == 'http' || uri.scheme == 'https')) {
+    if (uri == null || uri.scheme != 'https') {
       throw const FormatException(
-        'Enter a valid CloudStream repo.json URL, GitHub URL, or shortcode.',
+        'CloudStream repositories must use HTTPS because they deliver '
+        'executable extension code.',
       );
     }
 
@@ -122,7 +123,7 @@ class CloudStreamRepoService {
     final pluginLists = ((repoMap['pluginLists'] as List?) ?? const [])
         .whereType<String>()
         .map((s) => s.trim())
-        .where((s) => s.isNotEmpty)
+        .where((s) => s.startsWith('https://'))
         .toList();
 
     if (pluginLists.isEmpty) {
@@ -138,7 +139,7 @@ class CloudStreamRepoService {
           return rawList
               .whereType<Map>()
               .map((e) => Cs3PluginMeta.fromJson(Map<String, dynamic>.from(e)))
-              .where((p) => p.url.isNotEmpty)
+              .where((p) => p.url.startsWith('https://'))
               .toList();
         } catch (_) {
           return const <Cs3PluginMeta>[];
