@@ -58,8 +58,33 @@ class AboutJFlix extends StatelessWidget {
             onTap: () => _openProfile(context)),
         const SizedBox(height: 28),
         const Text(
-            'JFlix is a media player and catalog browser. Use links and providers you have permission to access.',
+            'JFlix is free and open-source software under GNU GPL v3. '
+            'The JFlix core contains no analytics or advertising SDK. '
+            'Third-party addons and providers are separate services/code and '
+            'can see requests made to them. CloudStream extensions run '
+            'inside JFlix and are not sandboxed. Use only links and '
+            'providers you have permission to access.',
             style: TextStyle(color: AppColors.textMuted, height: 1.6)),
+        const SizedBox(height: 16),
+        ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Source code'),
+            subtitle: const Text('github.com/javapaul129/jflix-build'),
+            trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+            onTap: () => launchUrl(Uri.parse(AppLinks.sourceCode),
+                mode: LaunchMode.externalApplication)),
+        ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Privacy'),
+            trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+            onTap: () => launchUrl(Uri.parse(AppLinks.privacy),
+                mode: LaunchMode.externalApplication)),
+        ListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Security'),
+            trailing: const Icon(Icons.open_in_new_rounded, size: 18),
+            onTap: () => launchUrl(Uri.parse(AppLinks.security),
+                mode: LaunchMode.externalApplication)),
         const SizedBox(height: 16),
         ListTile(
             contentPadding: EdgeInsets.zero,
