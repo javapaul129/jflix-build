@@ -156,6 +156,11 @@ class Cs3PluginManager(private val appContext: Context) {
         expectedSha256: String?,
         enabled: Boolean = true,
     ): Map<String, Any?> = withContext(Dispatchers.IO) {
+        if (!downloadUrl.startsWith("https://", ignoreCase = true)) {
+            return@withContext failureResult(
+                "Refusing to download executable .cs3 code over a non-HTTPS URL",
+            )
+        }
         val targetFile = targetPluginFile(repoId, internalName)
         val tempFile = File(targetFile.parentFile, "${targetFile.name}.${System.nanoTime()}.tmp")
         try {
