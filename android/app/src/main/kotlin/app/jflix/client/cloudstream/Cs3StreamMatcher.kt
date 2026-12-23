@@ -455,7 +455,9 @@ class Cs3StreamMatcher(
                     val loaded = runCatching {
                         withTimeout(LOAD_TIMEOUT_MS) { provider.load(url) }
                     }.getOrNull()
-                    if (loaded != null) {
+                    if (loaded != null &&
+                        isLoadedMediaMatch(loaded, title, originalTitle, year)
+                    ) {
                         putLoadCache(cacheKey, loaded)
                         return loaded
                     }
@@ -503,12 +505,45 @@ class Cs3StreamMatcher(
         if (bestHit == null || bestScore < MIN_MATCH_SCORE) return null
 
         val loaded = withTimeout(LOAD_TIMEOUT_MS) { provider.load(bestHit.url) } ?: return null
-        // Guard against wrong year matches (e.g. 2012 Jack Reacher vs 2022 Reacher)
-        if (year != null && loaded.year != null && abs(loaded.year!! - year) > 2) {
+        // Re-check the loaded page itself. A provider can return a search hit
+        // with the requested name but load a different work (for example,
+        // Certified Copy resolving to Rapunzel). Reject obvious title/year
+        // mismatches instead of presenting the wrong media as a match.
+        if (!isLoadedMediaMatch(loaded, title, originalTitle, year)) {
+            Log.w(
+                TAG,
+                "Rejecting loaded title mismatch from ${provider.name}: " +
+                    "requested='$title' year=$year loaded='${loaded.name}' " +
+                    "loadedYear=${loaded.year}",
+            )
             return null
         }
         putLoadCache(cacheKey, loaded)
         return loaded
+    }
+
+    private fun isLoadedMediaMatch(
+        loaded: LoadResponse,
+        title: String,
+        originalTitle: String?,
+        year: Int?,
+    ): Boolean {
+        if (year != null && loaded.year != null && abs(loaded.year!! - year) > 2) {
+            return false
+        }
+        val loadedTitle = normalize(NOISE_TOKENS.replace(loaded.name, " "))
+        if (loadedTitle.isBlank()) return true
+        val candidates = listOfNotNull(title, originalTitle)
+            .map { normalize(NOISE_TOKENS.replace(it, " ")) }
+            .filter { it.isNotBlank() }
+            .distinct()
+        if (candidates.isEmpty()) return true
+        return candidates.any { candidate ->
+            candidate == loadedTitle ||
+                loadedTitle.contains(candidate) ||
+                candidate.contains(loadedTitle) ||
+                tokenJaccard(candidate, loadedTitle) >= 0.5
+        }
     }
 
     private fun selectDataUrl(
