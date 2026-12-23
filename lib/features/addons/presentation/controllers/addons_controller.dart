@@ -100,13 +100,12 @@ class AddonsController extends AsyncNotifier<AddonsStoreState> {
         : rawLoaded;
     var needsSave = hasInterrupted;
 
-    // Seed all 8 default CloudStream repositories once on first launch (or
-    // upgrade from an older build without `defaultReposSeeded`). Pre-bundled
-    // archives unpack instantaneously from app assets on Android with zero
-    // network wait; any repo missing from the bundle falls back to background
-    // download so new users never have to install them manually.
+    // CloudStream extensions are third-party code that runs inside JFlix.
+    // Never seed, download, or load the curated repositories until the user
+    // has explicitly accepted the third-party safety notice. A fresh install
+    // therefore starts with zero pre-installed extension providers.
     final missingOfficialRepos = <OfficialCloudStreamRepoEntry>[];
-    if (!loaded.defaultReposSeeded) {
+    if (loaded.safetyAccepted && !loaded.defaultReposSeeded) {
       final bundle = await _csEngine.unpackBundledRepos();
       if (bundle.found) {
         final existingRepoIds = {
@@ -149,7 +148,9 @@ class AddonsController extends AsyncNotifier<AddonsStoreState> {
     if (needsSave) {
       unawaited(_storage.save(loaded));
     }
-    if (!_savedPluginsBootstrapped && loaded.installedCs3Plugins.isNotEmpty) {
+    if (loaded.safetyAccepted &&
+        !_savedPluginsBootstrapped &&
+        loaded.installedCs3Plugins.isNotEmpty) {
       _savedPluginsBootstrapped = true;
       unawaited(_bootstrapSavedCs3Plugins(loaded));
     }
@@ -245,6 +246,19 @@ class AddonsController extends AsyncNotifier<AddonsStoreState> {
     final current = state.valueOrNull ?? const AddonsStoreState();
     if (current.safetyAccepted) return;
     await _persist(current.copyWith(safetyAccepted: true));
+    // Rebuild so curated repositories are seeded only after consent and any
+    // previously installed plugins are loaded under the accepted notice.
+    ref.invalidateSelf();
+  }
+
+  void _requireSafetyAccepted() {
+    final current = state.valueOrNull;
+    if (current?.safetyAccepted != true) {
+      throw StateError(
+        'Accept the third-party extension safety notice before installing '
+        'CloudStream code.',
+      );
+    }
   }
 
   Future<void> setShowNsfw(bool show) async {
@@ -461,6 +475,7 @@ class AddonsController extends AsyncNotifier<AddonsStoreState> {
     Cs3PluginMeta pluginMeta, {
     bool persist = true,
   }) async {
+    _requireSafetyAccepted();
     final uid = InstalledCs3Plugin.makeUid(repoId, pluginMeta.internalName);
 
     // Mark downloading in both store state and live progress map.
@@ -529,6 +544,7 @@ class AddonsController extends AsyncNotifier<AddonsStoreState> {
     OfficialCloudStreamRepoEntry? official,
     CancelToken? cancelToken,
   }) async {
+    _requireSafetyAccepted();
     final progressKey = official?.id ?? inputOrUrl;
     _setRepoProgress(
       progressKey,
