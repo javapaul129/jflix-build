@@ -6,9 +6,19 @@
 
 Design and development of the JFlix edition by [John Paul T. Camerino](https://www.facebook.com/johnpaul.camerino).
 
+## Open source
+
+JFlix is free and open-source software licensed under the **GNU General Public License v3.0** ([LICENSE](LICENSE)). This repository contains the JFlix Flutter/Android source, build configuration, tests, and build instructions. You may inspect, build, modify, and redistribute it under GPL-3.0.
+
+The official source repository is **https://github.com/javapaul129/jflix-build**. Other apps or websites using the name “JFlix” are not this project unless they link to this repository and the same Android application ID, `app.jflix.client`. Reviews, prices, subscriptions, or support claims for unrelated JFlix apps do not describe this open-source project.
+
+Third-party CloudStream extensions and Stremio addons are **not part of JFlix core** and are not covered by JFlix's GPL license merely because JFlix can load or contact them. They remain subject to their publishers' licenses and terms. See [PRIVACY.md](PRIVACY.md), [SECURITY.md](SECURITY.md), and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## Download
 
-Download the latest Android APK from the [JFlix Releases](https://github.com/javapaul129/jflix-build/releases). The arm64 APK is recommended for most modern Android phones.
+Download the latest Android APK only from the [official JFlix Releases](https://github.com/javapaul129/jflix-build/releases). The arm64 APK is recommended for most modern Android phones. When a release provides a SHA-256 checksum file, verify the APK before installing it. Do not install JFlix APKs from unrelated JFlix websites or app stores claiming to be this project.
+
+> The currently published v2.0.1 APK predates the consent, privacy, and secret-removal fixes on `main`. A new release is required before those fixes are in a downloadable APK.
 
 ## Features
 
@@ -18,11 +28,11 @@ Download the latest Android APK from the [JFlix Releases](https://github.com/jav
 - View titles, artwork, descriptions, and episode information where available from the selected catalog or provider.
 
 ### Providers and addons
-- Eight default CloudStream repositories are bundled with the app: Megix, CNC, Phisher, Cinephile, Reflex, Raghav, AllForU, and CloudStream Providers.
-- Bundled repositories are unpacked on first launch, with automatic background fallback if a repository was unreachable during the build.
+- Eight curated CloudStream repository entries are listed for optional installation: Megix, CNC, Phisher, Cinephile, Reflex, Raghav, AllForU, and CloudStream Providers.
+- A fresh install starts with zero pre-installed CloudStream providers. JFlix does not seed, download, or load curated extension code until the user accepts the third-party safety notice.
 - Add and manage trusted Stremio addons.
 - Fast stream scanning with higher foreground concurrency, provider deduplication, healthy-provider prioritization, tighter timeouts, and resumable scan sessions.
-- Only use media, addons, and providers you are authorized to access. CloudStream extensions run third-party code inside the app process, so review publishers before adding custom repositories.
+- Only use media, addons, and providers you are authorized to access. CloudStream extensions are third-party code running inside the JFlix process with JFlix's app permissions and access to JFlix app data. They are **not sandboxed**, and JFlix does not audit every extension. Review publishers before installing any repository.
 
 ### Direct playback
 - Open a direct video URL from **Home → Open link**.
@@ -49,22 +59,23 @@ Download the latest Android APK from the [JFlix Releases](https://github.com/jav
 ### Personalization and privacy
 - Local preferences for playback, skip interval, and subtitle appearance.
 - No JFlix account is required for direct-link playback.
-- TMDB account connection is optional and completed through browser approval.
+- The JFlix core contains no analytics, advertising, or crash-reporting SDK. There is therefore no JFlix analytics opt-out toggle; see [PRIVACY.md](PRIVACY.md) for the network services the app contacts and what third-party addons can see.
+- TMDB account connection is optional. No TMDB API key is bundled; use your own key in the app or inject your own at build time.
 
 ## What is new in JFlix 2.0.1
 
 - Improved volume booster using native playback volume up to 300%, designed to prevent the refresh and audio-loss issue from the earlier booster.
 - Faster first stream scan through improved provider concurrency, deduplication, prioritization, timeout handling, and more responsive scan updates.
-- All eight default CloudStream repositories are now bundled at build time for a smoother first launch.
+- Curated CloudStream repositories were bundled in the v2.0.1 release. Current `main` changes this to explicit opt-in before extension code is seeded, downloaded, or loaded.
 - Improved handling of resumable stream scans and HLS runtime checks to reduce false-positive stream drops.
 
 ## Start watching
 
 Open **Home → Open link** and enter a direct video URL. For external captions, enter a second URL pointing to an SRT or WebVTT file. Use HTTPS for private links. JFlix accepts HTTP for local media servers. Opening the same video URL again lets the player look up your saved position using a hash of the URL.
 
-Browse public film and TV metadata with Cinemeta. Open **My JFlix → Addons** to manage the pre-installed default CloudStream repositories (Megix, CNC, Phisher, Cinephile, Reflex, Raghav, AllForU, and CloudStream Providers — bundled at build time via `tool/bundle_default_repos.py` and unpacked on first launch, with automatic background fallback if any repo was unreachable during build) or add trusted Stremio addons. Only use media and providers you are authorized to access. CloudStream extensions run third-party code in the app process. Review the publisher before adding custom repositories.
+Browse public film and TV metadata with Cinemeta. Open **My JFlix → Addons** to review the third-party safety notice and optionally install curated CloudStream repositories or trusted Stremio addons. CloudStream extensions run third-party code inside JFlix and are not sandboxed. Review the publisher before installing. Only use media and providers you are authorized to access.
 
-For TMDB account features, choose **Connect TMDB** and approve the sign-in request in your browser (just like OpenFlix). A default TMDB v3 catalog key is preconfigured for out-of-the-box login, and `--dart-define=TMDB_API_KEY=...` can still override it at build time. This product uses the TMDB API but is not endorsed or certified by TMDB.
+For TMDB account features, choose **Connect TMDB** and provide your own TMDB v3 API key when prompted. JFlix does not bundle a TMDB key. Builders may inject their own key with `--dart-define=TMDB_API_KEY=...`; compiled values can be extracted from APKs, so do not distribute a private key. This product uses the TMDB API but is not endorsed or certified by TMDB.
 
 ## Player controls
 
@@ -83,15 +94,21 @@ Subtitle appearance and skip interval are also available under **My JFlix**. Tex
 
 This edition was built with Flutter 3.50.3, Dart 3.14.3, JDK 21, Gradle 9.3.1, Android Gradle Plugin 9.1.1 and Kotlin 2.4.0. Install the Android SDK, Android platform 37, Build Tools 36.0.0, platform tools and Flutter's matching NDK (28.2.13676358). Accept the applicable SDK licenses. Gradle downloads Android libraries from Google, Maven Central, JitPack and Flutter. The media_kit Android dependency downloads native playback libraries during a clean build. Keep the included lockfile. The internal Dart package name remains `pixel` for import compatibility.
 
-Run these commands from the extracted JFlix folder.
+Clone the official source and run these commands from the repository root:
 
 ```sh
+git clone https://github.com/javapaul129/jflix-build.git
+cd jflix-build
 flutter doctor -v
 flutter pub get
 dart analyze lib test
 flutter test --concurrency=2
 flutter build apk --release --target-platform android-arm,android-arm64,android-x64
 ```
+
+A normal source build does **not** need a private JFlix server, account, signing key, or bundled TMDB key. Without a user-supplied TMDB key, TMDB-specific features are unavailable and public catalog fallbacks are used where implemented.
+
+`tool/bundle_default_repos.py` is optional and is not required to build JFlix. It downloads executable third-party `.cs3` archives from external repositories. Only run it if you understand and accept that trust decision, have reviewed those publishers, and comply with their licenses. The resulting `assets/default_cs3/default_repos.zip` is generated output and is not JFlix source code.
 
 The APK is written to `build/app/outputs/flutter-apk/app-release.apk`. For a test build without a signing configuration, Gradle uses the Android debug signing key. To publish updates, create a private signing key you control and keep a secure backup. Configure `android/key.properties` with `storeFile` (absolute path), `storePassword`, `keyAlias` and `keyPassword` before building. Do not distribute the properties file or private key. All upgrades must use the same application ID and signing certificate. A build using a different certificate requires uninstalling the existing JFlix build, which removes local data.
 
@@ -101,7 +118,17 @@ The optional build flag `--dart-define=TMDB_API_KEY=...` overrides the built-in 
 
 This is a modified distribution of OpenFlix v1.1.1 by Husnain-code-byte and contributors, revision `f3c9926186d831ec87b73ec152d2455634049d46`. Changes dated 17 December 2026 include the visual identity, navigation and screens, Android integrations, playback gestures, captions, public catalog access, local preferences, direct playback and tests. The original project's download links, installer and release feed are disconnected. The static page in `website/` provides local user instructions.
 
-JFlix is provided under the GNU General Public License version 3, without warranty. See [LICENSE](LICENSE) for the full license. Preserve copyright and license notices and make corresponding source available with distributed binaries. See **My JFlix → About JFlix** for the license and package acknowledgements. Third-party libraries, fonts, catalog data, provider content and trademarks remain subject to their respective terms.
+JFlix is provided under the GNU General Public License version 3, without warranty. See [LICENSE](LICENSE) for the full license. Preserve copyright and license notices and make corresponding source available with distributed binaries. See **My JFlix → About JFlix** for the source link, license, privacy/security links, and package acknowledgements. Third-party libraries, fonts, catalog data, extensions, provider content, and trademarks remain subject to their respective terms; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+## Reliability and wrong-title reports
+
+JFlix core does not host media. Catalogs, addons, extensions, and providers are third-party systems, so links can break, disappear, be low quality, or be mislabeled. JFlix checks provider search results and the loaded title/year before presenting CloudStream streams, but no client-side check can prove that a third-party file's actual contents match its label.
+
+If a title plays the wrong work, report it in [GitHub Issues](https://github.com/javapaul129/jflix-build/issues) with the requested title/year, provider/addon name, stream label, JFlix version, and what actually played. Do not include passwords, API keys, private links, or personal data.
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for development contributions and [SECURITY.md](SECURITY.md) for vulnerability reporting. Stars, reviews, and community audits cannot be created by code; trust should be based on the public source, reproducible build instructions, release provenance, checksums when provided, and independent review.
 
 ## Optional playback smoke test
 
