@@ -5,10 +5,10 @@ class ApiConstants {
   // authoritative movie/series metadata. Inject at build time via
   // --dart-define-from-file=.env.prod.json (or --dart-define=TMDB_API_KEY=...).
   static String tmdbApiKey = buildKey;
-  static const String buildKey = String.fromEnvironment(
-    'TMDB_API_KEY',
-    defaultValue: '4ebdbff21bfe457432f0d46acf081851',
-  );
+  // No TMDB key is bundled with JFlix. Builders may inject their own key
+  // with --dart-define=TMDB_API_KEY=..., or users can save their own key
+  // in the app. Never commit a real key as a default value.
+  static const String buildKey = String.fromEnvironment('TMDB_API_KEY');
   static const String tmdbBaseUrl = 'https://api.themoviedb.org/3';
   static const String tmdbImageUrl = 'https://image.tmdb.org/t/p';
 
