@@ -1,5 +1,5 @@
 name: pixel
-description: JFlix — an open, modular media aggregator (Stremio addon protocol v3).
+description: JFlix — free and open-source GPL-3.0 Android media player and catalog browser.
 publish_to: "none"
 version: 2.0.1+5
 
