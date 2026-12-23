@@ -1503,7 +1503,7 @@ class AddonSafetyNoticeSheet extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          'Not Installed by Default for Your Safety',
+                          'Third-Party Code Is Not Sandboxed',
                           style: AddonsText.inter(
                             13.5,
                             weight: FontWeight.w700,
@@ -1512,8 +1512,8 @@ class AddonSafetyNoticeSheet extends StatelessWidget {
                         const SizedBox(height: 4),
                         Text(
                           isCloudStream
-                              ? 'CloudStream (.cs3) extensions run community-maintained scraping bytecode inside a sandboxed read-only DEX loader. Only enable repositories and providers you trust.'
-                              : 'Stremio manifests connect directly to external third-party servers. JFlix never pre-installs external stream or catalog providers without your consent.',
+                              ? 'CloudStream (.cs3) extensions are third-party code. They run inside JFlix with the same app permissions and access to JFlix app data; they are not sandboxed and JFlix does not audit them. Only install repositories and providers you trust. JFlix does not pre-install them before you accept this notice.'
+                              : 'Stremio manifests connect directly to external third-party servers, which can see your IP address and the catalog or stream requests you make. JFlix does not pre-install external providers without your consent.',
                           style: AddonsText.inter(
                             12,
                             color: AddonsColors.textMuted,
